@@ -22,8 +22,9 @@ export default function TaskModal({ task = null, onClose }) {
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setError('');
     if (!form.title.trim()) {
       setError('Task title is required.');
       return;
@@ -33,12 +34,16 @@ export default function TaskModal({ task = null, onClose }) {
       return;
     }
 
-    if (isEditing) {
-      updateTask(task.id, form);
-    } else {
-      addTask(form);
+    try {
+      if (isEditing) {
+        await updateTask(task.id, form);
+      } else {
+        await addTask(form);
+      }
+      onClose();
+    } catch (err) {
+      setError(err.message || 'Failed to save task.');
     }
-    onClose();
   };
 
   return (

@@ -16,13 +16,15 @@ export default function Register() {
     confirmPassword: '',
   });
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const handleChange = (e) => {
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setError('');
     if (!form.name.trim()) {
       setError('Full name is required.');
       return;
@@ -40,8 +42,20 @@ export default function Register() {
       return;
     }
 
-    register({ name: form.name, email: form.email, role: form.role });
-    navigate('/dashboard');
+    setSubmitting(true);
+    try {
+      await register({
+        name: form.name,
+        email: form.email,
+        password: form.password,
+        role: form.role,
+      });
+      navigate('/dashboard');
+    } catch (err) {
+      setError(err.message || 'Registration failed');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -114,9 +128,9 @@ export default function Register() {
             </div>
           </div>
 
-          <button type="submit" className="btn btn-primary btn-full">
+          <button type="submit" className="btn btn-primary btn-full" disabled={submitting}>
             <UserPlus size={16} />
-            <span>Register</span>
+            <span>{submitting ? 'Creating Account...' : 'Register'}</span>
           </button>
         </form>
 

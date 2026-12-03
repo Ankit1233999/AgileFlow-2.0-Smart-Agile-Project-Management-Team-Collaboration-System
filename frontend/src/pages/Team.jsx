@@ -9,8 +9,9 @@ export default function Team() {
   const [form, setForm] = useState({ name: '', role: 'Developer', email: '' });
   const [error, setError] = useState('');
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setError('');
     if (!form.name.trim()) {
       setError('Member name is required.');
       return;
@@ -19,10 +20,13 @@ export default function Team() {
       setError('Please enter a valid email address.');
       return;
     }
-    addMember(form);
-    setForm({ name: '', role: 'Developer', email: '' });
-    setError('');
-    setModalOpen(false);
+    try {
+      await addMember(form);
+      setForm({ name: '', role: 'Developer', email: '' });
+      setModalOpen(false);
+    } catch (err) {
+      setError(err.message || 'Failed to add member.');
+    }
   };
 
   return (
@@ -40,6 +44,11 @@ export default function Team() {
         </button>
       </div>
 
+      {members.length === 0 ? (
+        <div className="card empty-state">
+          <p>No team members yet. Click &ldquo;Add Member&rdquo; to build your team.</p>
+        </div>
+      ) : (
       <div className="team-grid">
         {members.map((member) => {
           const memberTasks = tasks.filter((t) => t.assignedTo === member.name);
@@ -84,6 +93,7 @@ export default function Team() {
           );
         })}
       </div>
+      )}
 
       {modalOpen && (
         <div className="modal-overlay" onClick={() => setModalOpen(false)}>

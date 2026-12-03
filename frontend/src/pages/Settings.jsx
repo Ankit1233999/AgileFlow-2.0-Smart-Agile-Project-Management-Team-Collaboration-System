@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { getInitials, isValidEmail } from '../utils/helpers';
 
 export default function Settings() {
-  const { user, updateProfile, logout } = useAuth();
+  const { user, updateProfile, changePassword, logout } = useAuth();
 
   const [profileForm, setProfileForm] = useState({
     name: user?.name || '',
@@ -20,7 +20,7 @@ export default function Settings() {
   });
   const [passwordMsg, setPasswordMsg] = useState({ type: '', text: '' });
 
-  const handleProfileSave = (e) => {
+  const handleProfileSave = async (e) => {
     e.preventDefault();
     if (!profileForm.name.trim()) {
       setProfileMsg({ type: 'error', text: 'Name cannot be empty.' });
@@ -30,11 +30,15 @@ export default function Settings() {
       setProfileMsg({ type: 'error', text: 'Enter a valid email address.' });
       return;
     }
-    updateProfile(profileForm);
-    setProfileMsg({ type: 'success', text: 'Profile updated successfully.' });
+    try {
+      await updateProfile(profileForm);
+      setProfileMsg({ type: 'success', text: 'Profile updated successfully.' });
+    } catch (err) {
+      setProfileMsg({ type: 'error', text: err.message || 'Update failed.' });
+    }
   };
 
-  const handlePasswordChange = (e) => {
+  const handlePasswordChange = async (e) => {
     e.preventDefault();
     if (!passwordForm.currentPassword) {
       setPasswordMsg({ type: 'error', text: 'Enter your current password.' });
@@ -52,12 +56,26 @@ export default function Settings() {
       return;
     }
 
-    setPasswordForm({
-      currentPassword: '',
-      newPassword: '',
-      confirmPassword: '',
-    });
-    setPasswordMsg({ type: 'success', text: 'Password updated successfully.' });
+    try {
+      await changePassword({
+        currentPassword: passwordForm.currentPassword,
+        newPassword: passwordForm.newPassword,
+      });
+      setPasswordForm({
+        currentPassword: '',
+        newPassword: '',
+        confirmPassword: '',
+      });
+      setPasswordMsg({
+        type: 'success',
+        text: 'Password updated successfully.',
+      });
+    } catch (err) {
+      setPasswordMsg({
+        type: 'error',
+        text: err.message || 'Password update failed.',
+      });
+    }
   };
 
   return (

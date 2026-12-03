@@ -1,47 +1,138 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { projectAPI, taskAPI, teamAPI } from '../services/api';
+import { useAuth } from './AuthContext';
 
 const AppContext = createContext(null);
 
+const normalizeProject = (p) => ({
+  ...p,
+  id: p._id || p.id,
+  startDate: p.startDate ? String(p.startDate).slice(0, 10) : '',
+  deadline: p.deadline ? String(p.deadline).slice(0, 10) : '',
+});
+
+const normalizeTask = (t) => ({
+  ...t,
+  id: t._id || t.id,
+  projectId: t.project?._id || t.project || '',
+  projectTitle: t.project?.title || '',
+  assignedTo: t.assignedTo?.name || t.assignedToName || 'Unassigned',
+  dueDate: t.dueDate ? String(t.dueDate).slice(0, 10) : '',
+});
+
+const flattenMembers = (teams) =>
+  teams.flatMap((team) =>
+    (team.members || []).map((m) => ({
+      ...m,
+      id: m._id || m.id,
+    }))
+  );
+
 export function AppProvider({ children }) {
+  const { user } = useAuth();
   const [projects, setProjects] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [members, setMembers] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [dataLoading, setDataLoading] = useState(false);
+
+  const fetchAllData = useCallback(async () => {
+    if (!user) {
+      setProjects([]);
+      setTasks([]);
+      setMembers([]);
+      return;
+    }
+
+    setDataLoading(true);
+    try {
+      const [projRes, taskRes, teamRes] = await Promise.all([
+        projectAPI.getAll(),
+        taskAPI.getAll(),
+        teamAPI.getAll(),
+      ]);
+      setProjects(projRes.map(normalizeProject));
+      setTasks(taskRes.map(normalizeTask));
+      setMembers(flattenMembers(teamRes));
+    } catch (err) {
+      console.error('Failed to load workspace data:', err.message);
+    } finally {
+      setDataLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    fetchAllData();
+  }, [fetchAllData]);
 
   // Project CRUD
-  const addProject = (data) => {
-    setProjects((prev) => [{ ...data, id: `p_${Date.now()}` }, ...prev]);
+  const addProject = async (data) => {
+    const created = await projectAPI.create(data);
+    setProjects((prev) => [normalizeProject(created), ...prev]);
   };
 
-  const updateProject = (id, data) => {
-    setProjects((prev) => prev.map((p) => (p.id === id ? { ...p, ...data } : p)));
+  const updateProject = async (id, data) => {
+    const updated = await projectAPI.update(id, data);
+    setProjects((prev) =>
+      prev.map((p) => (p.id === id ? normalizeProject(updated) : p))
+    );
   };
 
-  const deleteProject = (id) => {
+  const deleteProject = async (id) => {
+    await projectAPI.remove(id);
     setProjects((prev) => prev.filter((p) => p.id !== id));
     setTasks((prev) => prev.filter((t) => t.projectId !== id));
   };
 
   // Task CRUD
-  const addTask = (data) => {
-    setTasks((prev) => [{ ...data, id: `t_${Date.now()}` }, ...prev]);
+  const buildTaskPayload = (data) => {
+    const matchedMember = members.find((m) => m.name === data.assignedTo);
+    return {
+      title: data.title,
+      description: data.description,
+      status: data.status,
+      priority: data.priority,
+      dueDate: data.dueDate,
+      project: data.projectId || null,
+      assignedTo: matchedMember?.user || null,
+      assignedToName: data.assignedTo || 'Unassigned',
+    };
   };
 
-  const updateTask = (id, data) => {
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, ...data } : t)));
+  const addTask = async (data) => {
+    const created = await taskAPI.create(buildTaskPayload(data));
+    setTasks((prev) => [normalizeTask(created), ...prev]);
   };
 
-  const updateTaskStatus = (id, status) => {
+  const updateTask = async (id, data) => {
+    const updated = await taskAPI.update(id, buildTaskPayload(data));
+    setTasks((prev) =>
+      prev.map((t) => (t.id === id ? normalizeTask(updated) : t))
+    );
+  };
+
+  const updateTaskStatus = async (id, status) => {
     setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, status } : t)));
+    try {
+      const updated = await taskAPI.updateStatus(id, status);
+      setTasks((prev) =>
+        prev.map((t) => (t.id === id ? normalizeTask(updated) : t))
+      );
+    } catch (err) {
+      fetchAllData();
+      throw err;
+    }
   };
 
-  const deleteTask = (id) => {
+  const deleteTask = async (id) => {
+    await taskAPI.remove(id);
     setTasks((prev) => prev.filter((t) => t.id !== id));
   };
 
   // Team Member CRUD
-  const addMember = (data) => {
-    setMembers((prev) => [...prev, { ...data, id: `m_${Date.now()}` }]);
+  const addMember = async (data) => {
+    const updatedTeam = await teamAPI.addMember(data);
+    setMembers(flattenMembers([updatedTeam]));
   };
 
   return (
@@ -52,6 +143,8 @@ export function AppProvider({ children }) {
         members,
         searchQuery,
         setSearchQuery,
+        dataLoading,
+        fetchAllData,
         addProject,
         updateProject,
         deleteProject,

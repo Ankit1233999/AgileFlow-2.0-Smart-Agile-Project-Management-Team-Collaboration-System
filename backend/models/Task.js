@@ -36,6 +36,11 @@ const taskSchema = new mongoose.Schema(
       ref: 'User',
       default: null,
     },
+    assignedToName: {
+      type: String,
+      default: 'Unassigned',
+      trim: true,
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

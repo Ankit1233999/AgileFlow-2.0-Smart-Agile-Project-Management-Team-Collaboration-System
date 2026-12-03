@@ -11,9 +11,11 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setError('');
     if (!isValidEmail(email)) {
       setError('Please enter a valid email address.');
       return;
@@ -23,8 +25,15 @@ export default function Login() {
       return;
     }
 
-    login({ email, password });
-    navigate('/dashboard');
+    setSubmitting(true);
+    try {
+      await login({ email, password });
+      navigate('/dashboard');
+    } catch (err) {
+      setError(err.message || 'Login failed');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -61,9 +70,9 @@ export default function Login() {
             />
           </div>
 
-          <button type="submit" className="btn btn-primary btn-full">
+          <button type="submit" className="btn btn-primary btn-full" disabled={submitting}>
             <LogIn size={16} />
-            <span>Sign In</span>
+            <span>{submitting ? 'Signing In...' : 'Sign In'}</span>
           </button>
         </form>
 

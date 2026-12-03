@@ -18,8 +18,9 @@ export default function ProjectModal({ project = null, onClose }) {
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setError('');
     if (!form.title.trim()) {
       setError('Project title is required.');
       return;
@@ -33,12 +34,16 @@ export default function ProjectModal({ project = null, onClose }) {
       return;
     }
 
-    if (isEditing) {
-      updateProject(project.id, form);
-    } else {
-      addProject(form);
+    try {
+      if (isEditing) {
+        await updateProject(project.id, form);
+      } else {
+        await addProject(form);
+      }
+      onClose();
+    } catch (err) {
+      setError(err.message || 'Failed to save project.');
     }
-    onClose();
   };
 
   return (

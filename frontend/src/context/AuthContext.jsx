@@ -1,4 +1,5 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
+import { authAPI } from '../services/api';
 
 const AuthContext = createContext(null);
 
@@ -7,53 +8,76 @@ export function AuthProvider({ children }) {
     const saved = localStorage.getItem('agileflow_user');
     return saved ? JSON.parse(saved) : null;
   });
+  const [loading, setLoading] = useState(() =>
+    Boolean(localStorage.getItem('agileflow_token'))
+  );
 
-  const login = ({ email }) => {
-    const savedUsers = JSON.parse(localStorage.getItem('agileflow_users') || '[]');
-    const existing = savedUsers.find(
-      (u) => u.email.toLowerCase() === email.toLowerCase()
-    );
+  useEffect(() => {
+    const token = localStorage.getItem('agileflow_token');
+    if (!token) {
+      setLoading(false);
+      return;
+    }
 
-    const loggedInUser = existing || {
-      id: `u_${Date.now()}`,
-      name: email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-      email,
-      role: 'Team Member',
-    };
-    localStorage.setItem('agileflow_user', JSON.stringify(loggedInUser));
-    setUser(loggedInUser);
+    authAPI
+      .getMe()
+      .then((res) => {
+        localStorage.setItem('agileflow_user', JSON.stringify(res.user));
+        setUser(res.user);
+      })
+      .catch(() => {
+        localStorage.removeItem('agileflow_token');
+        localStorage.removeItem('agileflow_user');
+        setUser(null);
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  const login = async ({ email, password }) => {
+    const res = await authAPI.login({ email, password });
+    localStorage.setItem('agileflow_token', res.token);
+    localStorage.setItem('agileflow_user', JSON.stringify(res.user));
+    setUser(res.user);
+    return res.user;
   };
 
-  const register = ({ name, email, role }) => {
-    const newUser = {
-      id: `u_${Date.now()}`,
-      name,
-      email,
-      role: role || 'Developer',
-    };
-    const savedUsers = JSON.parse(localStorage.getItem('agileflow_users') || '[]');
-    const updatedUsers = [
-      ...savedUsers.filter((u) => u.email.toLowerCase() !== email.toLowerCase()),
-      newUser,
-    ];
-    localStorage.setItem('agileflow_users', JSON.stringify(updatedUsers));
-    localStorage.setItem('agileflow_user', JSON.stringify(newUser));
-    setUser(newUser);
+  const register = async ({ name, email, password, role }) => {
+    const res = await authAPI.register({ name, email, password, role });
+    localStorage.setItem('agileflow_token', res.token);
+    localStorage.setItem('agileflow_user', JSON.stringify(res.user));
+    setUser(res.user);
+    return res.user;
   };
 
-  const updateProfile = (updates) => {
-    const updated = { ...user, ...updates };
-    localStorage.setItem('agileflow_user', JSON.stringify(updated));
-    setUser(updated);
+  const updateProfile = async (updates) => {
+    const res = await authAPI.updateProfile(updates);
+    localStorage.setItem('agileflow_user', JSON.stringify(res.user));
+    setUser(res.user);
+    return res.user;
+  };
+
+  const changePassword = async (payload) => {
+    return authAPI.changePassword(payload);
   };
 
   const logout = () => {
+    localStorage.removeItem('agileflow_token');
     localStorage.removeItem('agileflow_user');
     setUser(null);
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, register, updateProfile, logout }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        login,
+        register,
+        updateProfile,
+        changePassword,
+        logout,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
