@@ -11,19 +11,41 @@ const teamRoutes = require('./routes/teamRoutes');
 const dashboardRoutes = require('./routes/dashboardRoutes');
 
 dotenv.config();
-connectDB();
 
 const app = express();
 
-// Middleware
+// Support single or comma-separated CLIENT_URLs and strip trailing slashes
+const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
+  .split(',')
+  .map((url) => url.trim().replace(/\/$/, ''));
+
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || 'http://localhost:5173',
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      const cleanOrigin = origin.replace(/\/$/, '');
+      if (allowedOrigins.includes(cleanOrigin) || allowedOrigins.includes('*')) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS blocked for origin: ${origin}`));
+    },
     credentials: true,
   })
 );
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+// Ensure MongoDB connection before API routes (important for serverless)
+app.use('/api', async (req, res, next) => {
+  if (req.path === '/health') return next();
+  try {
+    await connectDB();
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
 
 // API Routes
 app.get('/', (req, res) => {
@@ -53,6 +75,12 @@ app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
-  console.log(`AgileFlow 2.0 backend running on http://localhost:${PORT}`);
-});
+if (process.env.VERCEL !== '1') {
+  connectDB().then(() => {
+    app.listen(PORT, () => {
+      console.log(`AgileFlow 2.0 backend running on http://localhost:${PORT}`);
+    });
+  });
+}
+
+module.exports = app;
