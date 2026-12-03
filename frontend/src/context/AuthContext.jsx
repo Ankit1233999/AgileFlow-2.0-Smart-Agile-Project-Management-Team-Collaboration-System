@@ -2,22 +2,20 @@ import { createContext, useContext, useState } from 'react';
 
 const AuthContext = createContext(null);
 
-const DEFAULT_USER = {
-  id: 'u1',
-  name: 'Aarav Sharma',
-  email: 'aarav@agileflow.edu',
-  role: 'Project Lead',
-};
-
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
     const saved = localStorage.getItem('agileflow_user');
-    return saved ? JSON.parse(saved) : DEFAULT_USER;
+    return saved ? JSON.parse(saved) : null;
   });
 
   const login = ({ email }) => {
-    const loggedInUser = {
-      id: 'u1',
+    const savedUsers = JSON.parse(localStorage.getItem('agileflow_users') || '[]');
+    const existing = savedUsers.find(
+      (u) => u.email.toLowerCase() === email.toLowerCase()
+    );
+
+    const loggedInUser = existing || {
+      id: `u_${Date.now()}`,
       name: email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
       email,
       role: 'Team Member',
@@ -33,6 +31,12 @@ export function AuthProvider({ children }) {
       email,
       role: role || 'Developer',
     };
+    const savedUsers = JSON.parse(localStorage.getItem('agileflow_users') || '[]');
+    const updatedUsers = [
+      ...savedUsers.filter((u) => u.email.toLowerCase() !== email.toLowerCase()),
+      newUser,
+    ];
+    localStorage.setItem('agileflow_users', JSON.stringify(updatedUsers));
     localStorage.setItem('agileflow_user', JSON.stringify(newUser));
     setUser(newUser);
   };

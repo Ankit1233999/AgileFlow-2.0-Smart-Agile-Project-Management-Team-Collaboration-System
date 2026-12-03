@@ -14,7 +14,7 @@ export default function TaskModal({ task = null, onClose }) {
     priority: task?.priority || 'Medium',
     dueDate: task?.dueDate || '',
     projectId: task?.projectId || projects[0]?.id || '',
-    assignedTo: task?.assignedTo || members[0]?.name || '',
+    assignedTo: task?.assignedTo || members[0]?.name || 'Unassigned',
   });
   const [error, setError] = useState('');
 
@@ -80,22 +80,30 @@ export default function TaskModal({ task = null, onClose }) {
             <div className="form-group">
               <label>Project</label>
               <select name="projectId" value={form.projectId} onChange={handleChange}>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title}
-                  </option>
-                ))}
+                {projects.length === 0 ? (
+                  <option value="">No project (General)</option>
+                ) : (
+                  projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
             <div className="form-group">
               <label>Assign To</label>
               <select name="assignedTo" value={form.assignedTo} onChange={handleChange}>
-                {members.map((m) => (
-                  <option key={m.id} value={m.name}>
-                    {m.name}
-                  </option>
-                ))}
+                {members.length === 0 ? (
+                  <option value="Unassigned">Unassigned</option>
+                ) : (
+                  members.map((m) => (
+                    <option key={m.id} value={m.name}>
+                      {m.name}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
           </div>
