@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
+const mongoose = require('mongoose');
 const connectDB = require('./config/db');
 const { notFound, errorHandler } = require('./middleware/errorMiddleware');
 
@@ -43,7 +44,12 @@ app.use('/api', async (req, res, next) => {
     await connectDB();
     next();
   } catch (error) {
-    next(error);
+    res.status(503);
+    next(
+      new Error(
+        'Database is not connected. Start local MongoDB or set a valid MONGO_URI in backend/.env.'
+      )
+    );
   }
 });
 
@@ -56,9 +62,16 @@ app.get('/', (req, res) => {
 });
 
 app.get('/api/health', (req, res) => {
+  const dbStates = {
+    0: 'disconnected',
+    1: 'connected',
+    2: 'connecting',
+    3: 'disconnecting',
+  };
   res.status(200).json({
     status: 'ok',
     message: 'AgileFlow 2.0 backend is healthy',
+    database: dbStates[mongoose.connection.readyState] || 'disconnected',
     timestamp: new Date().toISOString(),
   });
 });
@@ -76,9 +89,12 @@ app.use(errorHandler);
 const PORT = process.env.PORT || 5000;
 
 if (process.env.VERCEL !== '1') {
-  connectDB().then(() => {
-    app.listen(PORT, () => {
-      console.log(`AgileFlow 2.0 backend running on http://localhost:${PORT}`);
+  app.listen(PORT, () => {
+    console.log(`AgileFlow 2.0 backend running on http://localhost:${PORT}`);
+    connectDB().catch(() => {
+      console.warn(
+        'Warning: MongoDB is not running yet. Start MongoDB or update MONGO_URI in backend/.env.'
+      );
     });
   });
 }
