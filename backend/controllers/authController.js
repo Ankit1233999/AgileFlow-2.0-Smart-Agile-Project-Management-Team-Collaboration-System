@@ -1,5 +1,7 @@
 const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
 const User = require('../models/User');
+const { isVirtualMode, genId, readDB, writeDB } = require('../utils/virtualStore');
 
 const generateToken = (id) =>
   jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: '7d' });
@@ -27,7 +29,33 @@ const registerUser = async (req, res, next) => {
       throw new Error('Password must be at least 6 characters');
     }
 
-    const userExists = await User.findOne({ email: email.toLowerCase() });
+    const cleanEmail = email.toLowerCase().trim();
+
+    if (isVirtualMode()) {
+      const db = readDB();
+      if (db.users.some((u) => u.email === cleanEmail)) {
+        res.status(400);
+        throw new Error('User already exists with this email');
+      }
+      const hashedPassword = await bcrypt.hash(password, 10);
+      const user = {
+        _id: genId(),
+        name: name.trim(),
+        email: cleanEmail,
+        password: hashedPassword,
+        role: role || 'Developer',
+        createdAt: new Date().toISOString(),
+      };
+      db.users.push(user);
+      writeDB(db);
+
+      return res.status(201).json({
+        user: formatUser(user),
+        token: generateToken(user._id),
+      });
+    }
+
+    const userExists = await User.findOne({ email: cleanEmail });
     if (userExists) {
       res.status(400);
       throw new Error('User already exists with this email');
@@ -35,7 +63,7 @@ const registerUser = async (req, res, next) => {
 
     const user = await User.create({
       name,
-      email,
+      email: cleanEmail,
       password,
       role: role || 'Developer',
     });
@@ -60,7 +88,22 @@ const loginUser = async (req, res, next) => {
       throw new Error('Please provide email and password');
     }
 
-    const user = await User.findOne({ email: email.toLowerCase() });
+    const cleanEmail = email.toLowerCase().trim();
+
+    if (isVirtualMode()) {
+      const db = readDB();
+      const user = db.users.find((u) => u.email === cleanEmail);
+      if (!user || !(await bcrypt.compare(password, user.password))) {
+        res.status(401);
+        throw new Error('Invalid email or password');
+      }
+      return res.json({
+        user: formatUser(user),
+        token: generateToken(user._id),
+      });
+    }
+
+    const user = await User.findOne({ email: cleanEmail });
     if (!user || !(await user.matchPassword(password))) {
       res.status(401);
       throw new Error('Invalid email or password');
@@ -86,8 +129,30 @@ const getMe = async (req, res) => {
 const updateProfile = async (req, res, next) => {
   try {
     const { name, email, role } = req.body;
-    const user = await User.findById(req.user._id);
 
+    if (isVirtualMode()) {
+      const db = readDB();
+      const idx = db.users.findIndex((u) => u._id === req.user._id);
+      if (idx === -1) {
+        res.status(404);
+        throw new Error('User not found');
+      }
+      const current = db.users[idx];
+      if (email && email.toLowerCase().trim() !== current.email) {
+        const cleanEmail = email.toLowerCase().trim();
+        if (db.users.some((u) => u.email === cleanEmail && u._id !== current._id)) {
+          res.status(400);
+          throw new Error('Email is already in use');
+        }
+        current.email = cleanEmail;
+      }
+      if (name) current.name = name.trim();
+      if (role) current.role = role.trim();
+      writeDB(db);
+      return res.json({ user: formatUser(current) });
+    }
+
+    const user = await User.findById(req.user._id);
     if (!user) {
       res.status(404);
       throw new Error('User not found');
@@ -126,6 +191,18 @@ const changePassword = async (req, res, next) => {
     if (newPassword.length < 6) {
       res.status(400);
       throw new Error('New password must be at least 6 characters');
+    }
+
+    if (isVirtualMode()) {
+      const db = readDB();
+      const user = db.users.find((u) => u._id === req.user._id);
+      if (!user || !(await bcrypt.compare(currentPassword, user.password))) {
+        res.status(401);
+        throw new Error('Current password is incorrect');
+      }
+      user.password = await bcrypt.hash(newPassword, 10);
+      writeDB(db);
+      return res.json({ message: 'Password updated successfully' });
     }
 
     const user = await User.findById(req.user._id);

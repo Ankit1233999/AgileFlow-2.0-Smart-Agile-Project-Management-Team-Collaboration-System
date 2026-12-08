@@ -37,20 +37,30 @@ app.use(
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Ensure MongoDB connection before API routes (important for serverless)
+// Ensure MongoDB connection before API routes (falls back to Virtual DB locally)
+let dbChecked = false;
 app.use('/api', async (req, res, next) => {
   if (req.path === '/health') return next();
-  try {
-    await connectDB();
-    next();
-  } catch (error) {
-    res.status(503);
-    next(
-      new Error(
-        'Database is not connected. Start local MongoDB or set a valid MONGO_URI in backend/.env.'
-      )
-    );
+  if (mongoose.connection.readyState === 1) return next();
+  if (!dbChecked) {
+    dbChecked = true;
+    try {
+      await connectDB();
+    } catch {
+      if (process.env.VERCEL === '1') {
+        res.status(503);
+        return next(
+          new Error(
+            'Database is not connected. Set a valid MONGO_URI in Vercel Environment Variables.'
+          )
+        );
+      }
+      console.warn(
+        'MongoDB not running locally — using Virtual Database (backend/.virtual-db.json).'
+      );
+    }
   }
+  next();
 });
 
 // API Routes
@@ -62,16 +72,11 @@ app.get('/', (req, res) => {
 });
 
 app.get('/api/health', (req, res) => {
-  const dbStates = {
-    0: 'disconnected',
-    1: 'connected',
-    2: 'connecting',
-    3: 'disconnecting',
-  };
   res.status(200).json({
     status: 'ok',
     message: 'AgileFlow 2.0 backend is healthy',
-    database: dbStates[mongoose.connection.readyState] || 'disconnected',
+    database:
+      mongoose.connection.readyState === 1 ? 'connected' : 'virtual-local',
     timestamp: new Date().toISOString(),
   });
 });
@@ -91,11 +96,16 @@ const PORT = process.env.PORT || 5000;
 if (process.env.VERCEL !== '1') {
   app.listen(PORT, () => {
     console.log(`AgileFlow 2.0 backend running on http://localhost:${PORT}`);
-    connectDB().catch(() => {
-      console.warn(
-        'Warning: MongoDB is not running yet. Start MongoDB or update MONGO_URI in backend/.env.'
-      );
-    });
+    connectDB()
+      .then(() => {
+        dbChecked = true;
+      })
+      .catch(() => {
+        dbChecked = true;
+        console.warn(
+          'MongoDB not running locally — using Virtual Database (backend/.virtual-db.json).'
+        );
+      });
   });
 }
 

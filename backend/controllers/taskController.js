@@ -1,7 +1,16 @@
 const Task = require('../models/Task');
+const { isVirtualMode, genId, readDB, writeDB } = require('../utils/virtualStore');
 
 const VALID_STATUSES = ['To Do', 'In Progress', 'Completed'];
 const VALID_PRIORITIES = ['Low', 'Medium', 'High'];
+
+const attachVirtualProject = (task, projects) => {
+  const proj = projects.find((p) => p._id === task.project);
+  return {
+    ...task,
+    project: proj ? { _id: proj._id, title: proj.title } : null,
+  };
+};
 
 // @desc    Create a new task
 // @route   POST /api/tasks
@@ -33,6 +42,26 @@ const createTask = async (req, res, next) => {
       throw new Error('Invalid task priority');
     }
 
+    if (isVirtualMode()) {
+      const db = readDB();
+      const task = {
+        _id: genId(),
+        title: title.trim(),
+        description: (description || '').trim(),
+        status: status || 'To Do',
+        priority: priority || 'Medium',
+        dueDate,
+        project: project || null,
+        assignedTo: assignedTo || null,
+        assignedToName: assignedToName || 'Unassigned',
+        createdBy: req.user._id,
+        createdAt: new Date().toISOString(),
+      };
+      db.tasks.unshift(task);
+      writeDB(db);
+      return res.status(201).json(attachVirtualProject(task, db.projects));
+    }
+
     const task = await Task.create({
       title,
       description: description || '',
@@ -56,6 +85,14 @@ const createTask = async (req, res, next) => {
 // @route   GET /api/tasks
 const getTasks = async (req, res, next) => {
   try {
+    if (isVirtualMode()) {
+      const db = readDB();
+      const tasks = db.tasks
+        .filter((t) => t.createdBy === req.user._id)
+        .map((t) => attachVirtualProject(t, db.projects));
+      return res.json(tasks);
+    }
+
     const tasks = await Task.find({ createdBy: req.user._id })
       .populate('project', 'title')
       .populate('assignedTo', 'name email role')
@@ -70,16 +107,6 @@ const getTasks = async (req, res, next) => {
 // @route   PUT /api/tasks/:id
 const updateTask = async (req, res, next) => {
   try {
-    const task = await Task.findOne({
-      _id: req.params.id,
-      createdBy: req.user._id,
-    });
-
-    if (!task) {
-      res.status(404);
-      throw new Error('Task not found');
-    }
-
     const {
       title,
       description,
@@ -99,6 +126,39 @@ const updateTask = async (req, res, next) => {
     if (priority && !VALID_PRIORITIES.includes(priority)) {
       res.status(400);
       throw new Error('Invalid task priority');
+    }
+
+    if (isVirtualMode()) {
+      const db = readDB();
+      const task = db.tasks.find(
+        (t) => t._id === req.params.id && t.createdBy === req.user._id
+      );
+      if (!task) {
+        res.status(404);
+        throw new Error('Task not found');
+      }
+      if (title !== undefined) task.title = title;
+      if (description !== undefined) task.description = description;
+      if (status !== undefined) task.status = status;
+      if (priority !== undefined) task.priority = priority;
+      if (dueDate !== undefined) task.dueDate = dueDate;
+      if (project !== undefined) task.project = project || null;
+      if (assignedTo !== undefined) task.assignedTo = assignedTo || null;
+      if (assignedToName !== undefined) {
+        task.assignedToName = assignedToName || 'Unassigned';
+      }
+      writeDB(db);
+      return res.json(attachVirtualProject(task, db.projects));
+    }
+
+    const task = await Task.findOne({
+      _id: req.params.id,
+      createdBy: req.user._id,
+    });
+
+    if (!task) {
+      res.status(404);
+      throw new Error('Task not found');
     }
 
     if (title !== undefined) task.title = title;
@@ -130,6 +190,20 @@ const updateTaskStatus = async (req, res, next) => {
       throw new Error('Invalid task status');
     }
 
+    if (isVirtualMode()) {
+      const db = readDB();
+      const task = db.tasks.find(
+        (t) => t._id === req.params.id && t.createdBy === req.user._id
+      );
+      if (!task) {
+        res.status(404);
+        throw new Error('Task not found');
+      }
+      task.status = status;
+      writeDB(db);
+      return res.json(attachVirtualProject(task, db.projects));
+    }
+
     const task = await Task.findOne({
       _id: req.params.id,
       createdBy: req.user._id,
@@ -153,6 +227,20 @@ const updateTaskStatus = async (req, res, next) => {
 // @route   DELETE /api/tasks/:id
 const deleteTask = async (req, res, next) => {
   try {
+    if (isVirtualMode()) {
+      const db = readDB();
+      const exists = db.tasks.some(
+        (t) => t._id === req.params.id && t.createdBy === req.user._id
+      );
+      if (!exists) {
+        res.status(404);
+        throw new Error('Task not found');
+      }
+      db.tasks = db.tasks.filter((t) => t._id !== req.params.id);
+      writeDB(db);
+      return res.json({ message: 'Task deleted successfully' });
+    }
+
     const task = await Task.findOne({
       _id: req.params.id,
       createdBy: req.user._id,
