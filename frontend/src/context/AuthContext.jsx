@@ -5,7 +5,12 @@ const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
+    const token = localStorage.getItem('agileflow_token');
     const saved = localStorage.getItem('agileflow_user');
+    if (!token) {
+      localStorage.removeItem('agileflow_user');
+      return null;
+    }
     return saved ? JSON.parse(saved) : null;
   });
   const [loading, setLoading] = useState(() =>
@@ -15,6 +20,8 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const token = localStorage.getItem('agileflow_token');
     if (!token) {
+      localStorage.removeItem('agileflow_user');
+      setUser(null);
       setLoading(false);
       return;
     }
